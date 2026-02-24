@@ -1,0 +1,12 @@
+{
+  "name": "webxr-cubagem-picking",
+  "version": "1.0.0",
+  "description": "Aplicação WebXR AR para cubagem e picking de volumes com Three.js",
+  "private": true,
+  "scripts": {
+    "start": "npx serve ."
+  },
+  "dependencies": {
+    "three": "0.134.0"
+  }
+}
