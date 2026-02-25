@@ -1,0 +1,220 @@
+<!doctype html>
+<html lang="pt-br">
+  <head>
+    <title>WebXR - Cubagem e Picking</title>
+    <meta charset="utf-8" />
+    <meta
+      name="viewport"
+      content="width=device-width, initial-scale=1.0, user-scalable=no"
+    />
+    <style>
+      body {
+        margin: 0;
+        overflow: hidden;
+        font-family: "Segoe UI", Arial, sans-serif;
+        background: #000;
+      }
+
+      /* HUD Overlay */
+      #overlay {
+        position: fixed;
+        top: 0;
+        left: 0;
+        width: 100%;
+        height: 100%;
+        pointer-events: none;
+        z-index: 10;
+      }
+
+      #hud {
+        position: absolute;
+        left: 8px;
+        top: 8px;
+        color: #fff;
+        font-size: 11px;
+        line-height: 1.5;
+        max-width: 260px;
+        text-shadow: 1px 1px 2px rgba(0, 0, 0, 0.8);
+        pointer-events: auto;
+      }
+
+      #hud hr {
+        border: none;
+        border-top: 1px solid rgba(255, 255, 255, 0.25);
+        margin: 6px 0;
+      }
+
+      /* Botões de modo */
+      .mode-btn {
+        padding: 5px 8px;
+        margin: 2px 1px;
+        border: none;
+        border-radius: 4px;
+        color: #fff;
+        font-size: 11px;
+        cursor: pointer;
+        pointer-events: auto;
+        touch-action: manipulation;
+      }
+
+      .mode-btn.primary {
+        background: #1565c0;
+      }
+
+      .mode-btn.primary.active {
+        background: #42a5f5;
+        font-weight: bold;
+      }
+
+      .mode-btn.secondary {
+        background: #555;
+      }
+
+      .mode-btn.secondary.active {
+        background: #fdd835;
+        color: #333;
+        font-weight: bold;
+      }
+
+      /* Notificação */
+      #notify {
+        min-height: 18px;
+        padding: 2px 0;
+        font-weight: bold;
+        transition: opacity 0.3s;
+      }
+
+      /* Botão fechar AR */
+      #closeBtn {
+        position: absolute;
+        right: 12px;
+        top: 12px;
+        cursor: pointer;
+        pointer-events: auto;
+      }
+
+      /* Crosshair central */
+      #crosshair {
+        position: fixed;
+        top: 50%;
+        left: 50%;
+        transform: translate(-50%, -50%);
+        width: 24px;
+        height: 24px;
+        pointer-events: none;
+        z-index: 11;
+        display: none;
+      }
+
+      #crosshair::before,
+      #crosshair::after {
+        content: "";
+        position: absolute;
+        background: rgba(255, 255, 255, 0.7);
+      }
+
+      #crosshair::before {
+        width: 2px;
+        height: 100%;
+        left: 50%;
+        transform: translateX(-50%);
+      }
+
+      #crosshair::after {
+        height: 2px;
+        width: 100%;
+        top: 50%;
+        transform: translateY(-50%);
+      }
+    </style>
+  </head>
+  <body>
+    <!-- Crosshair central (visível durante alocação/edição/exclusão) -->
+    <div id="crosshair"></div>
+
+    <!-- Overlay DOM — dom-overlay do WebXR -->
+    <div id="overlay" style="display: none">
+      <!-- Fechar sessão AR -->
+      <svg id="closeBtn" width="38" height="38">
+        <path
+          d="M 12,12 L 28,28 M 28,12 12,28"
+          stroke="#fff"
+          stroke-width="2"
+        />
+      </svg>
+
+      <div id="hud">
+        <!-- 1. Instruções e Legenda -->
+        <div id="sectionInstr">
+          <b>1️⃣ Mapeie a superfície para ancorar a base.</b><br />
+          <b>2️⃣ Toque na tela para instanciar os volumes.</b><br /><br />
+          🔴 <b>Vermelho</b> → Pesadas (V &gt; 0.003 m³)<br />
+          🟢 <b>Verde</b> → Médias (0.0015 &lt; V ≤ 0.003 m³)<br />
+          🔵 <b>Azul</b> → Leves (V ≤ 0.0015 m³)
+        </div>
+
+        <hr />
+
+        <!-- 2. Regras de Empilhamento -->
+        <div id="sectionRules">
+          📦 Empilhamento irrestrito (mesma cor)<br />
+          🔵 Azuis suportadas por verdes ou vermelhas<br />
+          🟢 Verdes suportadas por vermelhas
+        </div>
+
+        <hr />
+
+        <!-- 3. Painel de Modos -->
+        <div id="sectionModes">
+          <button
+            id="btnCubagem"
+            class="mode-btn primary active"
+            ontouchstart=""
+          >
+            🧱 Cubagem
+          </button>
+          <button id="btnPicking" class="mode-btn primary" ontouchstart="">
+            🗂️ Picking</button
+          ><br />
+          <button id="btnEditar" class="mode-btn secondary" ontouchstart="">
+            ✏️ Edição
+          </button>
+          <button id="btnExcluir" class="mode-btn secondary" ontouchstart="">
+            ❌ Exclusão
+          </button>
+          <button id="btnLimpar" class="mode-btn secondary" ontouchstart="">
+            🗑️ Limpar
+          </button>
+        </div>
+
+        <hr />
+
+        <!-- 4. Notificações -->
+        <div id="notify"></div>
+
+        <hr />
+
+        <!-- 5. Métricas -->
+        <div id="sectionMetrics">
+          📦 Total de Instâncias: <span id="metricCount">0</span><br />
+          📊 Volume Ocupado: <span id="metricVol">0.000000</span> m³
+        </div>
+      </div>
+    </div>
+
+    <script type="importmap">
+      {
+        "imports": {
+          "three": "./node_modules/three/build/three.module.js",
+          "three/examples/jsm/": "./node_modules/three/examples/jsm/"
+        }
+      }
+    </script>
+
+    <script type="module">
+      // =============================== IMPORTS ===============================
+      import * as THREE from "three";
+      import { ARButton } from "three/examples/jsm/webxr/ARButton.js";
+    </script>
+  </body>
+</html>
