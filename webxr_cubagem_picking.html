@@ -217,9 +217,14 @@
       import { ARButton } from "three/examples/jsm/webxr/ARButton.js";
 
       // ============================= CONSTANTES ==============================
+      const VOL_Y = 0.0015;
+      const VOL_X = 0.003;
+      const BOX_MIN = 0.06;
+      const BOX_MAX = 0.18;
       const PALLET = { w: 0.7, d: 0.7 };
       const TRUCK = { w: 0.8, d: 0.8, h: 0.45 };
       const BASE_THICK = 0.02;
+      const COLOR_HEX = { red: 0xe53935, green: 0x43a047, blue: 0x1e88e5 };
 
       // ============================ ESTADO GLOBAL ============================
       let mode = "cubagem";
@@ -234,11 +239,13 @@
       let lastHitResult = null;
       let sessionEndListenerAdded = false;
 
-      // Base
+      // Base e caixas
       let baseGroup = null;
       let baseFloor = null;
       let baseVisual = null;
       let truckWalls = null;
+      let ghostBox = null;
+      let placedBoxes = [];
       let raycastTargets = [];
 
       // Notificações
@@ -425,6 +432,74 @@
         raycastTargets = [baseFloor];
       }
 
+      // ========================== GERAÇÃO DE CAIXAS ==========================
+      function randRange(min, max) {
+        return min + Math.random() * (max - min);
+      }
+
+      function getColorCategory(volume) {
+        if (volume <= VOL_Y) return "blue";
+        if (volume <= VOL_X) return "green";
+        return "red";
+      }
+
+      function generateBoxData() {
+        const w = parseFloat(randRange(BOX_MIN, BOX_MAX).toFixed(3));
+        const h = parseFloat(randRange(BOX_MIN, BOX_MAX).toFixed(3));
+        const d = parseFloat(randRange(BOX_MIN, BOX_MAX).toFixed(3));
+        const volume = w * h * d;
+        const colorCat = getColorCategory(volume);
+        return { w, h, d, volume, colorCat };
+      }
+
+      // ============================== GHOST BOX ==============================
+      function createAndAttachGhost(data) {
+        removeGhost();
+        if (!data) data = generateBoxData();
+
+        const geometry = new THREE.BoxGeometry(data.w, data.h, data.d);
+        const material = new THREE.MeshPhongMaterial({
+          color: COLOR_HEX[data.colorCat],
+          transparent: true,
+          opacity: 0.35,
+        });
+        ghostBox = new THREE.Mesh(geometry, material);
+        ghostBox.userData = {
+          type: "ghost",
+          dims: { w: data.w, h: data.h, d: data.d },
+          volume: data.volume,
+          colorCat: data.colorCat,
+        };
+
+        const edgesGeo = new THREE.EdgesGeometry(geometry);
+        const wireframe = new THREE.LineSegments(
+          edgesGeo,
+          new THREE.LineBasicMaterial({ color: 0x00ff00 }),
+        );
+        wireframe.name = "wireframe";
+        ghostBox.add(wireframe);
+
+        ghostBox.visible = false;
+        baseGroup.add(ghostBox);
+      }
+
+      function removeGhost() {
+        if (ghostBox && ghostBox.parent) {
+          ghostBox.parent.remove(ghostBox);
+          ghostBox.geometry.dispose();
+          ghostBox.material.dispose();
+        }
+        ghostBox = null;
+      }
+
+      function updateWireframeColor(valid) {
+        if (!ghostBox) return;
+        const wf = ghostBox.getObjectByName("wireframe");
+        if (wf) {
+          wf.material.color.setHex(valid ? 0x00ff00 : 0xff0000);
+        }
+      }
+
       // ========================= TRATAMENTO DO TOQUE =========================
       function onSelect() {
         // --- SCANNING: ancorar base ---
@@ -440,6 +515,7 @@
 
             reticle.visible = false;
             phase = "placing";
+            createAndAttachGhost();
             crosshairEl.style.display = "block";
 
             const base = mode === "cubagem" ? "Palete" : "Caçamba";
