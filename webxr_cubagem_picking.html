@@ -215,6 +215,80 @@
       // =============================== IMPORTS ===============================
       import * as THREE from "three";
       import { ARButton } from "three/examples/jsm/webxr/ARButton.js";
+
+      // ============================ ESTADO GLOBAL ============================
+      let scene, camera, renderer, controller;
+      let reticle;
+
+      // ============================ INICIALIZAÇÃO ============================
+      init();
+
+      function init() {
+        // --- Scene ---
+        scene = new THREE.Scene();
+
+        // --- Câmera ---
+        camera = new THREE.PerspectiveCamera(
+          70,
+          window.innerWidth / window.innerHeight,
+          0.01,
+          20,
+        );
+
+        // --- Luzes ---
+        const hemiLight = new THREE.HemisphereLight(0xffffff, 0xbbbbff, 1);
+        hemiLight.position.set(0.5, 1, 0.25);
+        scene.add(hemiLight);
+
+        const dirLight = new THREE.DirectionalLight(0xffffff, 0.6);
+        dirLight.position.set(1, 2, 1);
+        scene.add(dirLight);
+
+        // --- Renderer ---
+        renderer = new THREE.WebGLRenderer({ antialias: true, alpha: true });
+        renderer.setPixelRatio(window.devicePixelRatio);
+        renderer.setSize(window.innerWidth, window.innerHeight);
+        renderer.xr.enabled = true;
+        document.body.appendChild(renderer.domElement);
+
+        // --- ARButton com dom-overlay ---
+        const overlay = document.getElementById("overlay");
+        document.body.appendChild(
+          ARButton.createButton(renderer, {
+            requiredFeatures: ["hit-test", "anchors"],
+            optionalFeatures: ["dom-overlay"],
+            domOverlay: { root: overlay },
+          }),
+        );
+
+        // --- Controller (toque na tela = evento 'select') ---
+        controller = renderer.xr.getController(0);
+        scene.add(controller);
+
+        // --- Retícula ---
+        reticle = new THREE.Mesh(
+          new THREE.RingGeometry(0.08, 0.11, 32).rotateX(-Math.PI / 2),
+          new THREE.MeshBasicMaterial({ color: 0xffffff }),
+        );
+        reticle.matrixAutoUpdate = false;
+        reticle.visible = false;
+        scene.add(reticle);
+
+        // --- Resize ---
+        window.addEventListener("resize", () => {
+          camera.aspect = window.innerWidth / window.innerHeight;
+          camera.updateProjectionMatrix();
+          renderer.setSize(window.innerWidth, window.innerHeight);
+        });
+
+        // --- Loop de renderização ---
+        renderer.setAnimationLoop(render);
+      }
+
+      // ======================== LOOP DE RENDERIZAÇÃO =========================
+      function render(timestamp, frame) {
+        renderer.render(scene, camera);
+      }
     </script>
   </body>
 </html>
