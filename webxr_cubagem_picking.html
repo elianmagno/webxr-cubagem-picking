@@ -225,6 +225,7 @@
       const TRUCK = { w: 0.8, d: 0.8, h: 0.45 };
       const BASE_THICK = 0.02;
       const COLOR_HEX = { red: 0xe53935, green: 0x43a047, blue: 0x1e88e5 };
+      const EPS = 0.003;
 
       // ============================ ESTADO GLOBAL ============================
       let mode = "cubagem";
@@ -247,6 +248,13 @@
       let ghostBox = null;
       let placedBoxes = [];
       let raycastTargets = [];
+      let isValidPlacement = false;
+      let currentSupport = null;
+
+      // Raycaster
+      const raycaster = new THREE.Raycaster();
+      const tempVec = new THREE.Vector3();
+      const tempDir = new THREE.Vector3();
 
       // Notificações
       let notifyTimeout = null;
@@ -498,6 +506,121 @@
         if (wf) {
           wf.material.color.setHex(valid ? 0x00ff00 : 0xff0000);
         }
+      }
+
+      // ===================== VALIDAÇÃO DE POSICIONAMENTO =====================
+      function getBaseBounds() {
+        if (mode === "cubagem") {
+          return {
+            minX: -PALLET.w / 2,
+            maxX: PALLET.w / 2,
+            minZ: -PALLET.d / 2,
+            maxZ: PALLET.d / 2,
+            maxY: Infinity,
+          };
+        } else {
+          return {
+            minX: -TRUCK.w / 2,
+            maxX: TRUCK.w / 2,
+            minZ: -TRUCK.d / 2,
+            maxZ: TRUCK.d / 2,
+            maxY: TRUCK.h,
+          };
+        }
+      }
+
+      function findHighestSupport(gx, gz, ghw, ghd, excludeBox) {
+        let highestY = BASE_THICK / 2;
+        let supportBox = null;
+
+        for (const box of placedBoxes) {
+          if (box === excludeBox) continue;
+          const bw = box.userData.dims.w / 2;
+          const bd = box.userData.dims.d / 2;
+          const bx = box.position.x,
+            bz = box.position.z;
+
+          if (
+            gx - ghw < bx + bw - EPS &&
+            gx + ghw > bx - bw + EPS &&
+            gz - ghd < bz + bd - EPS &&
+            gz + ghd > bz - bd + EPS
+          ) {
+            const topOfBox = box.position.y + box.userData.dims.h / 2;
+            if (topOfBox > highestY) {
+              highestY = topOfBox;
+              supportBox = box;
+            }
+          }
+        }
+        return { y: highestY, box: supportBox };
+      }
+
+      function canStack(newColor, supportColor) {
+        if (newColor === supportColor) return true;
+        if (supportColor === "red") return true;
+        if (supportColor === "green" && newColor === "blue") return true;
+        return false;
+      }
+
+      function validatePlacement(
+        gx,
+        gy,
+        gz,
+        ghw,
+        ghh,
+        ghd,
+        gColorCat,
+        excludeBox,
+      ) {
+        const bounds = getBaseBounds();
+
+        if (
+          gx - ghw < bounds.minX - EPS ||
+          gx + ghw > bounds.maxX + EPS ||
+          gz - ghd < bounds.minZ - EPS ||
+          gz + ghd > bounds.maxZ + EPS
+        ) {
+          return false;
+        }
+
+        if (gy + ghh > bounds.maxY + EPS) {
+          return false;
+        }
+
+        const support = findHighestSupport(gx, gz, ghw, ghd, excludeBox);
+        currentSupport = support.box;
+
+        if (support.box) {
+          if (!canStack(gColorCat, support.box.userData.colorCat)) {
+            return false;
+          }
+        }
+
+        const gMinY = gy - ghh;
+        const gMaxY = gy + ghh;
+        for (const box of placedBoxes) {
+          if (box === excludeBox) continue;
+          const bw = box.userData.dims.w / 2;
+          const bh = box.userData.dims.h / 2;
+          const bd = box.userData.dims.d / 2;
+          const bx = box.position.x,
+            by = box.position.y,
+            bz = box.position.z;
+
+          if (
+            gx - ghw < bx + bw - EPS &&
+            gx + ghw > bx - bw + EPS &&
+            gMinY < by + bh - EPS &&
+            gMaxY > by - bh + EPS &&
+            gz - ghd < bz + bd - EPS &&
+            gz + ghd > bz - bd + EPS
+          ) {
+            return false;
+          }
+        }
+
+        return true;
       }
 
       // ========================= TRATAMENTO DO TOQUE =========================
