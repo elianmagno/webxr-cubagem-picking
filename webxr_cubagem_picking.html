@@ -219,6 +219,11 @@
       // ============================ ESTADO GLOBAL ============================
       let scene, camera, renderer, controller;
       let reticle;
+      let hitTestSource = null;
+      let hitTestSourceRequested = false;
+      let reticleOnHorizontal = false;
+      let lastHitResult = null;
+      let sessionEndListenerAdded = false;
 
       // ============================ INICIALIZAÇÃO ============================
       init();
@@ -287,6 +292,57 @@
 
       // ======================== LOOP DE RENDERIZAÇÃO =========================
       function render(timestamp, frame) {
+        // --- Hit Testing ---
+        if (frame) {
+          const referenceSpace = renderer.xr.getReferenceSpace();
+          const session = renderer.xr.getSession();
+
+          if (!hitTestSourceRequested) {
+            session.requestReferenceSpace("viewer").then((refSpace) => {
+              session
+                .requestHitTestSource({ space: refSpace })
+                .then((source) => {
+                  hitTestSource = source;
+                });
+            });
+
+            if (!sessionEndListenerAdded) {
+              session.addEventListener("end", () => {
+                hitTestSourceRequested = false;
+                hitTestSource = null;
+                sessionEndListenerAdded = false;
+                lastHitResult = null;
+              });
+              sessionEndListenerAdded = true;
+            }
+
+            hitTestSourceRequested = true;
+          }
+
+          if (hitTestSource) {
+            const hitTestResults = frame.getHitTestResults(hitTestSource);
+            if (hitTestResults.length) {
+              const hit = hitTestResults[0];
+              const pose = hit.getPose(referenceSpace);
+              const m = pose.transform.matrix;
+
+              const isHorizontal = m[5] > 0.95;
+
+              lastHitResult = hit;
+              reticle.visible = true;
+              reticle.matrix.fromArray(pose.transform.matrix);
+
+              reticle.material.color.setHex(isHorizontal ? 0xffff00 : 0xffffff);
+              reticleOnHorizontal = isHorizontal;
+            } else {
+              reticle.visible = false;
+              reticleOnHorizontal = false;
+              lastHitResult = null;
+            }
+          }
+        }
+
+        // --- Renderização ---
         renderer.render(scene, camera);
       }
     </script>
