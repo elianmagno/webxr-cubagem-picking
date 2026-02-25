@@ -232,6 +232,7 @@
       // ============================ ESTADO GLOBAL ============================
       let mode = "cubagem";
       let phase = "scanning";
+      let editSubPhase = "selecting";
 
       // Three.js
       let scene, camera, renderer, controller;
@@ -252,6 +253,12 @@
       let raycastTargets = [];
       let isValidPlacement = false;
       let currentSupport = null;
+
+      // Edição
+      let focusedBox = null;
+      let focusedOrigMat = null;
+      let editSavedPos = null;
+      let editSavedBox = null;
 
       // Raycaster
       const raycaster = new THREE.Raycaster();
@@ -420,6 +427,7 @@
         lastHitResult = null;
         reticleOnHorizontal = false;
         phase = "scanning";
+        editSubPhase = "selecting";
         updateModeButtons();
         showModeNotification();
         crosshairEl.style.display = "none";
@@ -431,6 +439,9 @@
           return;
         }
 
+        cancelEditMove();
+        unfocusBox();
+
         if (phase === newPhase) {
           phase = "placing";
           if (!ghostBox) createAndAttachGhost();
@@ -439,6 +450,7 @@
         } else {
           removeGhost();
           phase = newPhase;
+          editSubPhase = "selecting";
           if (phase === "editing") {
             notify(
               "⚠️ <b>Modo Edição:</b> Centralize a mira em uma caixa para selecioná-la.",
@@ -461,6 +473,8 @@
           return;
         }
 
+        cancelEditMove();
+        unfocusBox();
         removeGhost();
 
         for (const box of placedBoxes) {
@@ -473,6 +487,7 @@
         updateMetrics();
 
         phase = "placing";
+        editSubPhase = "selecting";
         createAndAttachGhost();
         updateModeButtons();
         notify(
@@ -484,6 +499,8 @@
 
       // ============================ RESETAR CENA =============================
       function resetScene() {
+        cancelEditMove();
+        unfocusBox();
         removeGhost();
 
         if (baseGroup) {
@@ -802,7 +819,7 @@
           hitPoint.z,
           ghw,
           ghd,
-          null,
+          editSavedBox,
         );
         const placeY = support.y + ghh;
 
@@ -817,7 +834,7 @@
           ghh,
           ghd,
           ghostBox.userData.colorCat,
-          null,
+          editSavedBox,
         );
         updateWireframeColor(isValidPlacement);
       }
@@ -877,6 +894,55 @@
         metricVolEl.textContent = totalVol.toFixed(6);
       }
 
+      // ========================== EDIÇÃO E EXCLUSÃO ==========================
+      function updateFocusedBox() {
+        camera.getWorldPosition(tempVec);
+        camera.getWorldDirection(tempDir);
+        raycaster.set(tempVec, tempDir);
+
+        const boxOnly = placedBoxes.filter((b) => b !== editSavedBox);
+        const intersects = raycaster.intersectObjects(boxOnly, false);
+
+        const newFocused = intersects.length > 0 ? intersects[0].object : null;
+
+        if (newFocused !== focusedBox) {
+          unfocusBox();
+          if (newFocused) {
+            focusedBox = newFocused;
+            focusedOrigMat = focusedBox.material;
+            focusedBox.material = new THREE.MeshPhongMaterial({
+              color: focusedOrigMat.color.getHex(),
+              transparent: true,
+              opacity: 0.45,
+            });
+          }
+        }
+      }
+
+      function unfocusBox() {
+        if (focusedBox && focusedOrigMat) {
+          focusedBox.material.dispose();
+          focusedBox.material = focusedOrigMat;
+        }
+        focusedBox = null;
+        focusedOrigMat = null;
+      }
+
+      function cancelEditMove() {
+        if (editSavedBox && editSavedPos) {
+          if (!placedBoxes.includes(editSavedBox)) {
+            placedBoxes.push(editSavedBox);
+            raycastTargets.push(editSavedBox);
+            baseGroup.add(editSavedBox);
+          }
+          editSavedBox.position.copy(editSavedPos);
+          editSavedBox.visible = true;
+        }
+        editSavedBox = null;
+        editSavedPos = null;
+        editSubPhase = "selecting";
+      }
+
       // ========================= TRATAMENTO DO TOQUE =========================
       function onSelect() {
         // --- SCANNING: ancorar base ---
@@ -916,6 +982,70 @@
               "❌ <b>Posicionamento Inválido:</b> Violação das restrições de área ou empilhamento.",
               2500,
             );
+          }
+          return;
+        }
+
+        // --- EDITING ---
+        if (phase === "editing") {
+          if (editSubPhase === "selecting") {
+            if (focusedBox) {
+              editSavedBox = focusedBox;
+              editSavedPos = focusedBox.position.clone();
+
+              const idx = placedBoxes.indexOf(editSavedBox);
+              if (idx >= 0) placedBoxes.splice(idx, 1);
+              const ridx = raycastTargets.indexOf(editSavedBox);
+              if (ridx >= 0) raycastTargets.splice(ridx, 1);
+              editSavedBox.visible = false;
+
+              unfocusBox();
+
+              createAndAttachGhost({
+                w: editSavedBox.userData.dims.w,
+                h: editSavedBox.userData.dims.h,
+                d: editSavedBox.userData.dims.d,
+                volume: editSavedBox.userData.volume,
+                colorCat: editSavedBox.userData.colorCat,
+              });
+
+              editSubPhase = "moving";
+              notify(
+                "✏️ <b>Objeto Selecionado:</b> Defina a nova posição e confirme.",
+                0,
+              );
+            }
+          } else if (editSubPhase === "moving") {
+            if (ghostBox && ghostBox.visible && isValidPlacement) {
+              placeCurrentGhost();
+              removeGhost();
+
+              if (editSavedBox) {
+                baseGroup.remove(editSavedBox);
+                editSavedBox.geometry.dispose();
+                editSavedBox.material.dispose();
+              }
+              editSavedBox = null;
+              editSavedPos = null;
+
+              updateMetrics();
+              editSubPhase = "selecting";
+              notify("✅ <b>Movimentação Concluída.</b>", 3000);
+
+              setTimeout(() => {
+                if (phase === "editing") {
+                  notify(
+                    "⚠️ <b>Modo Edição:</b> Centralize a mira em uma caixa para selecioná-la.",
+                    0,
+                  );
+                }
+              }, 3100);
+            } else {
+              notify(
+                "❌ <b>Posicionamento Inválido:</b> Violação das restrições de área ou empilhamento.",
+                2500,
+              );
+            }
           }
           return;
         }
@@ -977,8 +1107,19 @@
         }
 
         // --- Atualizar ghost ---
-        if (phase === "placing") {
+        if (
+          phase === "placing" ||
+          (phase === "editing" && editSubPhase === "moving")
+        ) {
           updateGhostPosition();
+        }
+
+        // --- Destacar caixa sob mira ---
+        if (
+          (phase === "editing" && editSubPhase === "selecting") ||
+          phase === "deleting"
+        ) {
+          updateFocusedBox();
         }
 
         // --- Renderização ---
