@@ -216,7 +216,16 @@
       import * as THREE from "three";
       import { ARButton } from "three/examples/jsm/webxr/ARButton.js";
 
+      // ============================= CONSTANTES ==============================
+      const PALLET = { w: 0.7, d: 0.7 };
+      const TRUCK = { w: 0.8, d: 0.8, h: 0.45 };
+      const BASE_THICK = 0.02;
+
       // ============================ ESTADO GLOBAL ============================
+      let mode = "cubagem";
+      let phase = "scanning";
+
+      // Three.js
       let scene, camera, renderer, controller;
       let reticle;
       let hitTestSource = null;
@@ -224,6 +233,13 @@
       let reticleOnHorizontal = false;
       let lastHitResult = null;
       let sessionEndListenerAdded = false;
+
+      // Base
+      let baseGroup = null;
+      let baseFloor = null;
+      let baseVisual = null;
+      let truckWalls = null;
+      let raycastTargets = [];
 
       // Notificações
       let notifyTimeout = null;
@@ -276,6 +292,7 @@
 
         // --- Controller (toque na tela = evento 'select') ---
         controller = renderer.xr.getController(0);
+        controller.addEventListener("select", onSelect);
         scene.add(controller);
 
         // --- Retícula ---
@@ -326,10 +343,119 @@
         }
       }
 
+      // =========================== CRIAÇÃO DA BASE ===========================
+      function createBase(position, quaternion) {
+        baseGroup = new THREE.Group();
+        baseGroup.position.copy(position);
+        baseGroup.quaternion.copy(quaternion);
+        baseGroup.matrixAutoUpdate = false;
+        baseGroup.updateMatrix();
+        scene.add(baseGroup);
+
+        if (mode === "cubagem") {
+          createPallet();
+        } else {
+          createTruckBed();
+        }
+      }
+
+      function createPallet() {
+        const w = PALLET.w,
+          d = PALLET.d,
+          t = BASE_THICK;
+
+        const geo = new THREE.BoxGeometry(w, t, d);
+        const mat = new THREE.MeshPhongMaterial({
+          color: 0xc8a96e,
+        });
+        baseVisual = new THREE.Mesh(geo, mat);
+        baseVisual.position.y = 0;
+        baseVisual.userData.type = "visual";
+        baseGroup.add(baseVisual);
+
+        const edgesGeo = new THREE.EdgesGeometry(
+          new THREE.BoxGeometry(w, t, d),
+        );
+        const edgesMat = new THREE.LineBasicMaterial({ color: 0x8d6e3f });
+        const edges = new THREE.LineSegments(edgesGeo, edgesMat);
+        edges.position.y = 0;
+        baseGroup.add(edges);
+
+        const floorGeo = new THREE.PlaneGeometry(w + 0.3, d + 0.3);
+        floorGeo.rotateX(-Math.PI / 2);
+        baseFloor = new THREE.Mesh(
+          floorGeo,
+          new THREE.MeshBasicMaterial({ visible: false }),
+        );
+        baseFloor.userData.type = "floor";
+        baseGroup.add(baseFloor);
+        raycastTargets = [baseFloor];
+      }
+
+      function createTruckBed() {
+        const w = TRUCK.w,
+          d = TRUCK.d,
+          h = TRUCK.h,
+          t = BASE_THICK;
+
+        const floorVisGeo = new THREE.BoxGeometry(w, t, d);
+        const floorVisMat = new THREE.MeshPhongMaterial({
+          color: 0x607d8b,
+        });
+        baseVisual = new THREE.Mesh(floorVisGeo, floorVisMat);
+        baseVisual.position.y = 0;
+        baseVisual.userData.type = "visual";
+        baseGroup.add(baseVisual);
+
+        const boxGeo = new THREE.BoxGeometry(w, h, d);
+        const edgesGeo = new THREE.EdgesGeometry(boxGeo);
+        const edgesMat = new THREE.LineBasicMaterial({ color: 0xb0bec5 });
+        truckWalls = new THREE.LineSegments(edgesGeo, edgesMat);
+        truckWalls.position.y = h / 2;
+        baseGroup.add(truckWalls);
+
+        const floorGeo = new THREE.PlaneGeometry(w + 0.3, d + 0.3);
+        floorGeo.rotateX(-Math.PI / 2);
+        baseFloor = new THREE.Mesh(
+          floorGeo,
+          new THREE.MeshBasicMaterial({ visible: false }),
+        );
+        baseFloor.userData.type = "floor";
+        baseGroup.add(baseFloor);
+        raycastTargets = [baseFloor];
+      }
+
+      // ========================= TRATAMENTO DO TOQUE =========================
+      function onSelect() {
+        // --- SCANNING: ancorar base ---
+        if (phase === "scanning") {
+          if (reticle.visible && reticleOnHorizontal && lastHitResult) {
+            const pos = new THREE.Vector3();
+            const quat = new THREE.Quaternion();
+            const mat4 = new THREE.Matrix4().fromArray(reticle.matrix.elements);
+            pos.setFromMatrixPosition(mat4);
+            quat.setFromRotationMatrix(mat4);
+
+            createBase(pos, quat);
+
+            reticle.visible = false;
+            phase = "placing";
+            crosshairEl.style.display = "block";
+
+            const base = mode === "cubagem" ? "Palete" : "Caçamba";
+            notify(
+              `✅ <b>${base} instanciado(a):</b> Mire e toque para alocar as caixas.`,
+              0,
+            );
+          }
+          return;
+        }
+      }
+
       // ======================== LOOP DE RENDERIZAÇÃO =========================
       function render(timestamp, frame) {
         // --- Hit Testing ---
-        if (frame) {
+        if (frame && phase === "scanning") {
           const referenceSpace = renderer.xr.getReferenceSpace();
           const session = renderer.xr.getSession();
 
