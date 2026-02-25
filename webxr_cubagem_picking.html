@@ -356,6 +356,23 @@
           e.stopPropagation();
           switchPrimaryMode("picking");
         });
+        btnEditar.addEventListener("click", (e) => {
+          e.stopPropagation();
+          activateSecondary("editing");
+        });
+        btnExcluir.addEventListener("click", (e) => {
+          e.stopPropagation();
+          activateSecondary("deleting");
+        });
+        btnLimpar.addEventListener("click", (e) => {
+          e.stopPropagation();
+          clearAllBoxes();
+        });
+
+        document.getElementById("closeBtn").addEventListener("click", () => {
+          const session = renderer.xr.getSession();
+          if (session) session.end();
+        });
 
         updateModeButtons();
         showModeNotification();
@@ -378,6 +395,10 @@
           "mode-btn primary" + (mode === "cubagem" ? " active" : "");
         btnPicking.className =
           "mode-btn primary" + (mode === "picking" ? " active" : "");
+        btnEditar.className =
+          "mode-btn secondary" + (phase === "editing" ? " active" : "");
+        btnExcluir.className =
+          "mode-btn secondary" + (phase === "deleting" ? " active" : "");
       }
 
       function showModeNotification() {
@@ -402,6 +423,63 @@
         updateModeButtons();
         showModeNotification();
         crosshairEl.style.display = "none";
+      }
+
+      function activateSecondary(newPhase) {
+        if (!baseGroup) {
+          notify("⚠️ Ancore a base primeiro.", 2500);
+          return;
+        }
+
+        if (phase === newPhase) {
+          phase = "placing";
+          if (!ghostBox) createAndAttachGhost();
+          notify("✅ Mire e toque para alocar as caixas.", 0);
+          crosshairEl.style.display = "block";
+        } else {
+          removeGhost();
+          phase = newPhase;
+          if (phase === "editing") {
+            notify(
+              "⚠️ <b>Modo Edição:</b> Centralize a mira em uma caixa para selecioná-la.",
+              0,
+            );
+          } else if (phase === "deleting") {
+            notify(
+              "⚠️ <b>Modo Exclusão:</b> Centralize a mira na caixa a ser removida.",
+              0,
+            );
+          }
+          crosshairEl.style.display = "block";
+        }
+        updateModeButtons();
+      }
+
+      function clearAllBoxes() {
+        if (!baseGroup) {
+          notify("⚠️ Nenhuma base instanciada.", 2000);
+          return;
+        }
+
+        removeGhost();
+
+        for (const box of placedBoxes) {
+          baseGroup.remove(box);
+          box.geometry.dispose();
+          box.material.dispose();
+        }
+        placedBoxes = [];
+        raycastTargets = [baseFloor];
+        updateMetrics();
+
+        phase = "placing";
+        createAndAttachGhost();
+        updateModeButtons();
+        notify(
+          "🗑️ <b>Ambiente Redefinido:</b> Todas as instâncias foram removidas.",
+          3000,
+        );
+        crosshairEl.style.display = "block";
       }
 
       // ============================ RESETAR CENA =============================
