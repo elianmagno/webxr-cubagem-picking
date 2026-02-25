@@ -894,6 +894,43 @@
         metricVolEl.textContent = totalVol.toFixed(6);
       }
 
+      // ============================== GRAVIDADE ==============================
+      function applyGravity() {
+        const sorted = [...placedBoxes].sort(
+          (a, b) => a.position.y - b.position.y,
+        );
+
+        for (const box of sorted) {
+          const bx = box.position.x,
+            bz = box.position.z;
+          const bhw = box.userData.dims.w / 2;
+          const bhd = box.userData.dims.d / 2;
+          const bhh = box.userData.dims.h / 2;
+
+          let supportY = BASE_THICK / 2;
+
+          for (const other of placedBoxes) {
+            if (other === box) continue;
+            if (other.position.y >= box.position.y) continue;
+
+            const ow = other.userData.dims.w / 2;
+            const od = other.userData.dims.d / 2;
+
+            if (
+              bx - bhw < other.position.x + ow - EPS &&
+              bx + bhw > other.position.x - ow + EPS &&
+              bz - bhd < other.position.z + od - EPS &&
+              bz + bhd > other.position.z - od + EPS
+            ) {
+              const topOfOther = other.position.y + other.userData.dims.h / 2;
+              supportY = Math.max(supportY, topOfOther);
+            }
+          }
+
+          box.position.y = supportY + bhh;
+        }
+      }
+
       // ========================== EDIÇÃO E EXCLUSÃO ==========================
       function updateFocusedBox() {
         camera.getWorldPosition(tempVec);
@@ -1028,6 +1065,7 @@
               editSavedBox = null;
               editSavedPos = null;
 
+              applyGravity();
               updateMetrics();
               editSubPhase = "selecting";
               notify("✅ <b>Movimentação Concluída.</b>", 3000);
@@ -1046,6 +1084,35 @@
                 2500,
               );
             }
+          }
+          return;
+        }
+
+        // --- DELETING ---
+        if (phase === "deleting") {
+          if (focusedBox) {
+            const emoji = COLOR_EMOJI[focusedBox.userData.colorCat];
+            const label = COLOR_LABEL[focusedBox.userData.colorCat];
+
+            const idx = placedBoxes.indexOf(focusedBox);
+            if (idx >= 0) placedBoxes.splice(idx, 1);
+            const ridx = raycastTargets.indexOf(focusedBox);
+            if (ridx >= 0) raycastTargets.splice(ridx, 1);
+
+            baseGroup.remove(focusedBox);
+            if (focusedOrigMat) focusedOrigMat.dispose();
+            focusedBox.geometry.dispose();
+            focusedBox.material.dispose();
+
+            focusedBox = null;
+            focusedOrigMat = null;
+
+            applyGravity();
+            updateMetrics();
+            notify(
+              `✅ <b>Objeto Removido:</b> ${emoji} Caixa ${label} excluída.`,
+              3000,
+            );
           }
           return;
         }
