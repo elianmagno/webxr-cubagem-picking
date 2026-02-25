@@ -225,6 +225,8 @@
       const TRUCK = { w: 0.8, d: 0.8, h: 0.45 };
       const BASE_THICK = 0.02;
       const COLOR_HEX = { red: 0xe53935, green: 0x43a047, blue: 0x1e88e5 };
+      const COLOR_EMOJI = { red: "🔴", green: "🟢", blue: "🔵" };
+      const COLOR_LABEL = { red: "Vermelha", green: "Verde", blue: "Azul" };
       const EPS = 0.003;
 
       // ============================ ESTADO GLOBAL ============================
@@ -623,6 +625,108 @@
         return true;
       }
 
+      // ======================= POSICIONAMENTO DO GHOST =======================
+      function updateGhostPosition() {
+        if (!ghostBox || !baseGroup) return;
+
+        camera.getWorldPosition(tempVec);
+        camera.getWorldDirection(tempDir);
+        raycaster.set(tempVec, tempDir);
+
+        const intersects = raycaster.intersectObjects(raycastTargets, false);
+
+        if (intersects.length === 0) {
+          ghostBox.visible = false;
+          isValidPlacement = false;
+          return;
+        }
+
+        const hitPoint = baseGroup.worldToLocal(intersects[0].point.clone());
+
+        const ghw = ghostBox.userData.dims.w / 2;
+        const ghh = ghostBox.userData.dims.h / 2;
+        const ghd = ghostBox.userData.dims.d / 2;
+
+        const support = findHighestSupport(
+          hitPoint.x,
+          hitPoint.z,
+          ghw,
+          ghd,
+          null,
+        );
+        const placeY = support.y + ghh;
+
+        ghostBox.position.set(hitPoint.x, placeY, hitPoint.z);
+        ghostBox.visible = true;
+
+        isValidPlacement = validatePlacement(
+          hitPoint.x,
+          placeY,
+          hitPoint.z,
+          ghw,
+          ghh,
+          ghd,
+          ghostBox.userData.colorCat,
+          null,
+        );
+        updateWireframeColor(isValidPlacement);
+      }
+
+      // ======================= INSTANCIAÇÃO DE CAIXAS ========================
+      function placeCurrentGhost() {
+        if (!ghostBox || !isValidPlacement) return false;
+
+        const data = ghostBox.userData;
+        const pos = ghostBox.position.clone();
+
+        const geometry = new THREE.BoxGeometry(
+          data.dims.w,
+          data.dims.h,
+          data.dims.d,
+        );
+        const material = new THREE.MeshPhongMaterial({
+          color: COLOR_HEX[data.colorCat],
+        });
+        const box = new THREE.Mesh(geometry, material);
+        box.position.copy(pos);
+        box.userData = {
+          type: "box",
+          dims: { ...data.dims },
+          volume: data.volume,
+          colorCat: data.colorCat,
+        };
+
+        baseGroup.add(box);
+        placedBoxes.push(box);
+        raycastTargets.push(box);
+
+        const emoji = COLOR_EMOJI[data.colorCat];
+        const label = COLOR_LABEL[data.colorCat];
+        if (currentSupport && currentSupport.userData) {
+          const sEmoji = COLOR_EMOJI[currentSupport.userData.colorCat];
+          const sLabel = COLOR_LABEL[currentSupport.userData.colorCat];
+          notify(
+            `✅ <b>Empilhamento:</b> ${emoji} Caixa ${label} alocada sobre ${sEmoji} Caixa ${sLabel}.`,
+          );
+        } else {
+          notify(
+            `✅ <b>Nova Pilha:</b> ${emoji} Caixa ${label} ancorada na base.`,
+          );
+        }
+
+        updateMetrics();
+        return true;
+      }
+
+      // ======================= MÉTRICAS EM TEMPO REAL ========================
+      function updateMetrics() {
+        const count = placedBoxes.length;
+        let totalVol = 0;
+        for (const b of placedBoxes) totalVol += b.userData.volume;
+        metricCountEl.textContent = count;
+        metricVolEl.textContent = totalVol.toFixed(6);
+      }
+
       // ========================= TRATAMENTO DO TOQUE =========================
       function onSelect() {
         // --- SCANNING: ancorar base ---
@@ -645,6 +749,22 @@
             notify(
               `✅ <b>${base} instanciado(a):</b> Mire e toque para alocar as caixas.`,
               0,
+            );
+          }
+          return;
+        }
+
+        // --- PLACING: instanciar caixa ---
+        if (phase === "placing") {
+          if (!ghostBox || !ghostBox.visible) return;
+
+          if (isValidPlacement) {
+            placeCurrentGhost();
+            createAndAttachGhost();
+          } else {
+            notify(
+              "❌ <b>Posicionamento Inválido:</b> Violação das restrições de área ou empilhamento.",
+              2500,
             );
           }
           return;
@@ -701,6 +821,11 @@
               lastHitResult = null;
             }
           }
+        }
+
+        // --- Atualizar ghost ---
+        if (phase === "placing") {
+          updateGhostPosition();
         }
 
         // --- Renderização ---
