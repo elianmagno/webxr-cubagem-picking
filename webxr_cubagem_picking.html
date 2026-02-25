@@ -347,6 +347,18 @@
         btnEditar = document.getElementById("btnEditar");
         btnExcluir = document.getElementById("btnExcluir");
         btnLimpar = document.getElementById("btnLimpar");
+
+        btnCubagem.addEventListener("click", (e) => {
+          e.stopPropagation();
+          switchPrimaryMode("cubagem");
+        });
+        btnPicking.addEventListener("click", (e) => {
+          e.stopPropagation();
+          switchPrimaryMode("picking");
+        });
+
+        updateModeButtons();
+        showModeNotification();
       }
 
       // ============================ NOTIFICAÇÕES =============================
@@ -358,6 +370,66 @@
             notifyEl.innerHTML = "";
           }, duration);
         }
+      }
+
+      // =========================== MODOS E BOTÕES ============================
+      function updateModeButtons() {
+        btnCubagem.className =
+          "mode-btn primary" + (mode === "cubagem" ? " active" : "");
+        btnPicking.className =
+          "mode-btn primary" + (mode === "picking" ? " active" : "");
+      }
+
+      function showModeNotification() {
+        if (phase === "scanning") {
+          const base = mode === "cubagem" ? "o palete" : "a caçamba";
+          notify(
+            `✅ <b>Modo ${mode === "cubagem" ? "Cubagem" : "Picking"} Ativo:</b> Mapeie a superfície e toque para ancorar ${base}.`,
+            0,
+          );
+        }
+      }
+
+      function switchPrimaryMode(newMode) {
+        if (mode === newMode) return;
+        mode = newMode;
+        resetScene();
+        hitTestSourceRequested = false;
+        hitTestSource = null;
+        lastHitResult = null;
+        reticleOnHorizontal = false;
+        phase = "scanning";
+        updateModeButtons();
+        showModeNotification();
+        crosshairEl.style.display = "none";
+      }
+
+      // ============================ RESETAR CENA =============================
+      function resetScene() {
+        removeGhost();
+
+        if (baseGroup) {
+          baseGroup.traverse((child) => {
+            if (child.geometry) child.geometry.dispose();
+            if (child.material) {
+              if (Array.isArray(child.material))
+                child.material.forEach((m) => m.dispose());
+              else child.material.dispose();
+            }
+          });
+          scene.remove(baseGroup);
+          baseGroup = null;
+          baseFloor = null;
+          baseVisual = null;
+          truckWalls = null;
+        }
+
+        placedBoxes = [];
+        raycastTargets = [];
+        isValidPlacement = false;
+        currentSupport = null;
+        reticle.visible = false;
+        updateMetrics();
       }
 
       // =========================== CRIAÇÃO DA BASE ===========================
@@ -793,6 +865,9 @@
                 hitTestSource = null;
                 sessionEndListenerAdded = false;
                 lastHitResult = null;
+                resetScene();
+                phase = "scanning";
+                crosshairEl.style.display = "none";
               });
               sessionEndListenerAdded = true;
             }
