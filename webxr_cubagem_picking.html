@@ -239,10 +239,11 @@
       let reticle;
       let hitTestSource = null;
       let hitTestSourceRequested = false;
-      let reticleOnHorizontal = false;
-      let lastHitResult = null;
-      let sessionEndListenerAdded = false;
-      let baseAnchor = null;
+
+      // Raycaster
+      const raycaster = new THREE.Raycaster();
+      const tempVec = new THREE.Vector3();
+      const tempDir = new THREE.Vector3();
 
       // Base e caixas
       let baseGroup = null;
@@ -261,13 +262,16 @@
       let editSavedPos = null;
       let editSavedBox = null;
 
-      // Raycaster
-      const raycaster = new THREE.Raycaster();
-      const tempVec = new THREE.Vector3();
-      const tempDir = new THREE.Vector3();
-
       // Notificações
       let notifyTimeout = null;
+
+      // Guardas contra select espúrio do WebXR
+      let lastHudInteraction = 0;
+      let selectStartTime = 0;
+      let sessionEndListenerAdded = false;
+      let reticleOnHorizontal = false;
+      let lastHitResult = null;
+      let baseAnchor = null;
 
       // DOM
       let notifyEl, metricCountEl, metricVolEl;
@@ -317,6 +321,9 @@
 
         // --- Controller (toque na tela = evento 'select') ---
         controller = renderer.xr.getController(0);
+        controller.addEventListener("selectstart", () => {
+          selectStartTime = performance.now();
+        });
         controller.addEventListener("select", onSelect);
         scene.add(controller);
 
@@ -356,28 +363,40 @@
         btnExcluir = document.getElementById("btnExcluir");
         btnLimpar = document.getElementById("btnLimpar");
 
-        btnCubagem.addEventListener("click", (e) => {
-          e.stopPropagation();
-          switchPrimaryMode("cubagem");
+        const hud = document.getElementById("hud");
+        hud.addEventListener("beforexrselect", (e) => {
+          e.preventDefault();
         });
-        btnPicking.addEventListener("click", (e) => {
-          e.stopPropagation();
-          switchPrimaryMode("picking");
-        });
-        btnEditar.addEventListener("click", (e) => {
-          e.stopPropagation();
-          activateSecondary("editing");
-        });
-        btnExcluir.addEventListener("click", (e) => {
-          e.stopPropagation();
-          activateSecondary("deleting");
-        });
-        btnLimpar.addEventListener("click", (e) => {
-          e.stopPropagation();
-          clearAllBoxes();
-        });
+        document
+          .getElementById("closeBtn")
+          .addEventListener("beforexrselect", (e) => {
+            e.preventDefault();
+          });
 
-        document.getElementById("closeBtn").addEventListener("click", () => {
+        function hudClick(e, action) {
+          e.stopPropagation();
+          lastHudInteraction = performance.now();
+          action();
+        }
+
+        btnCubagem.addEventListener("click", (e) =>
+          hudClick(e, () => switchPrimaryMode("cubagem")),
+        );
+        btnPicking.addEventListener("click", (e) =>
+          hudClick(e, () => switchPrimaryMode("picking")),
+        );
+        btnEditar.addEventListener("click", (e) =>
+          hudClick(e, () => activateSecondary("editing")),
+        );
+        btnExcluir.addEventListener("click", (e) =>
+          hudClick(e, () => activateSecondary("deleting")),
+        );
+        btnLimpar.addEventListener("click", (e) =>
+          hudClick(e, () => clearAllBoxes()),
+        );
+
+        document.getElementById("closeBtn").addEventListener("click", (e) => {
+          lastHudInteraction = performance.now();
           const session = renderer.xr.getSession();
           if (session) session.end();
         });
@@ -988,6 +1007,10 @@
 
       // ========================= TRATAMENTO DO TOQUE =========================
       function onSelect() {
+        if (performance.now() - lastHudInteraction < 300) return;
+
+        if (performance.now() - selectStartTime < 40) return;
+
         // --- SCANNING: ancorar base ---
         if (phase === "scanning") {
           if (reticle.visible && reticleOnHorizontal && lastHitResult) {
