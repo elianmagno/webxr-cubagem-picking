@@ -242,6 +242,7 @@
       let reticleOnHorizontal = false;
       let lastHitResult = null;
       let sessionEndListenerAdded = false;
+      let baseAnchor = null;
 
       // Base e caixas
       let baseGroup = null;
@@ -502,6 +503,11 @@
         cancelEditMove();
         unfocusBox();
         removeGhost();
+
+        if (baseAnchor) {
+          if (baseAnchor.delete) baseAnchor.delete();
+          baseAnchor = null;
+        }
 
         if (baseGroup) {
           baseGroup.traverse((child) => {
@@ -993,6 +999,15 @@
 
             createBase(pos, quat);
 
+            if (lastHitResult.createAnchor) {
+              lastHitResult
+                .createAnchor()
+                .then((anchor) => {
+                  baseAnchor = anchor;
+                })
+                .catch(() => {});
+            }
+
             reticle.visible = false;
             phase = "placing";
             createAndAttachGhost();
@@ -1170,6 +1185,18 @@
               reticleOnHorizontal = false;
               lastHitResult = null;
             }
+          }
+        }
+
+        // --- AR Anchor (anti-drift) ---
+        if (baseAnchor && baseGroup && frame) {
+          const referenceSpace = renderer.xr.getReferenceSpace();
+          const anchorPose = frame.getPose(
+            baseAnchor.anchorSpace,
+            referenceSpace,
+          );
+          if (anchorPose) {
+            baseGroup.matrix.fromArray(anchorPose.transform.matrix);
           }
         }
 
