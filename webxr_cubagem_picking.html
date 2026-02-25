@@ -225,6 +225,14 @@
       let lastHitResult = null;
       let sessionEndListenerAdded = false;
 
+      // Notificações
+      let notifyTimeout = null;
+
+      // DOM
+      let notifyEl, metricCountEl, metricVolEl;
+      let btnCubagem, btnPicking, btnEditar, btnExcluir, btnLimpar;
+      let crosshairEl;
+
       // ============================ INICIALIZAÇÃO ============================
       init();
 
@@ -279,6 +287,9 @@
         reticle.visible = false;
         scene.add(reticle);
 
+        // --- HUD ---
+        setupHUD();
+
         // --- Resize ---
         window.addEventListener("resize", () => {
           camera.aspect = window.innerWidth / window.innerHeight;
@@ -288,6 +299,31 @@
 
         // --- Loop de renderização ---
         renderer.setAnimationLoop(render);
+      }
+
+      // ============================== SETUP HUD ==============================
+      function setupHUD() {
+        notifyEl = document.getElementById("notify");
+        metricCountEl = document.getElementById("metricCount");
+        metricVolEl = document.getElementById("metricVol");
+        crosshairEl = document.getElementById("crosshair");
+
+        btnCubagem = document.getElementById("btnCubagem");
+        btnPicking = document.getElementById("btnPicking");
+        btnEditar = document.getElementById("btnEditar");
+        btnExcluir = document.getElementById("btnExcluir");
+        btnLimpar = document.getElementById("btnLimpar");
+      }
+
+      // ============================ NOTIFICAÇÕES =============================
+      function notify(msg, duration = 3500) {
+        notifyEl.innerHTML = msg;
+        if (notifyTimeout) clearTimeout(notifyTimeout);
+        if (duration > 0) {
+          notifyTimeout = setTimeout(() => {
+            notifyEl.innerHTML = "";
+          }, duration);
+        }
       }
 
       // ======================== LOOP DE RENDERIZAÇÃO =========================
